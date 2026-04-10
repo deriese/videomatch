@@ -15,7 +15,7 @@ See **DEPLOYMENT.md** for production setup.
 ### Start
 
 ```bash
-cp .env.example .env
+cp exampleenv .env
 # Edit .env — at minimum set POSTGRES_PASSWORD and JWT_SECRET
 # Generate a secret: openssl rand -hex 64
 
