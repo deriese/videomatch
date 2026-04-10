@@ -1,0 +1,93 @@
+services:
+
+  db_postgres:
+    image: postgres:16-alpine
+    container_name: db_postgres
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+
+  api_fastapi:
+    build: ./backend
+    container_name: api_fastapi
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      db_postgres:
+        condition: service_healthy
+    networks:
+      - internal
+    expose:
+      - "8000"
+
+  frontend_node:
+    image: node:22-alpine
+    container_name: frontend_node
+    working_dir: /app
+    volumes:
+      - ./frontend:/app
+    command: sh -c "npm install && npm run dev"
+    ports:
+      - "5173:5173"   # Direct access for dev on same machine
+    networks:
+      - internal
+    environment:
+      # Vite proxy target — must be the Docker service name, not localhost,
+      # because localhost inside the container refers to the container itself.
+      VITE_API_TARGET: "http://api_fastapi:8000"
+
+  caddy_proxy:
+    image: caddy:2-alpine
+    container_name: caddy_proxy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api_fastapi
+      - frontend_node
+    networks:
+      - internal
+
+  # Coturn TURN server — included in dev so WebRTC relay can be tested locally.
+  # network_mode: host is required because TURN needs to report the real host IP.
+  # Set COTURN_EXTERNAL_IP, COTURN_SECRET, COTURN_REALM, COTURN_CLI_PASSWORD in .env.
+  coturn:
+    build: ./coturn
+    container_name: coturn
+    restart: unless-stopped
+    network_mode: host
+    env_file: .env
+    environment:
+      COTURN_SECRET:       ${COTURN_SECRET}
+      COTURN_REALM:        ${COTURN_REALM:-localhost}
+      COTURN_EXTERNAL_IP:  ${COTURN_EXTERNAL_IP:-127.0.0.1}
+      COTURN_CLI_PASSWORD: ${COTURN_CLI_PASSWORD:-devpassword}
+    volumes:
+      - coturn_logs:/var/log/turnserver
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:
+  coturn_logs:
+
+networks:
+  internal:
+    driver: bridge

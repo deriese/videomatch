@@ -1,0 +1,89 @@
+# =============================================================
+# Caddyfile.prod — production
+#
+# Changes vs original (review 2026):
+#   - Added Strict-Transport-Security (HSTS) header
+#   - Added Content-Security-Policy header
+#   - Log rotation now caps at 30 days (roll_keep_for 30d) in addition to
+#     the 5-file size rotation, preventing unbounded IP address accumulation
+#   - X-Permitted-Cross-Domain-Policies added
+# =============================================================
+
+{calls.yourdomain.com} {
+
+    # ── Admin routes — require HTTP Basic Auth ──────────────
+    @admin {
+        path /admin/*
+    }
+    handle @admin {
+        basicauth {
+            # Generate hash: caddy hash-password --plaintext 'yourpassword'
+            # Then set ADMIN_BCRYPT in .env
+            admin {$ADMIN_BCRYPT}
+        }
+        reverse_proxy api_fastapi:8000 {
+            header_up Host            {host}
+            header_up X-Real-IP       {remote_host}
+            header_up X-Forwarded-For {remote_host}
+        }
+    }
+
+    # ── API + WebSocket routes → FastAPI ────────────────────
+    @api {
+        path /auth/* /schedule/* /chat/* /push/* /turn/* /ws/* /health /config
+    }
+    handle @api {
+        reverse_proxy api_fastapi:8000 {
+            header_up Host            {host}
+            header_up X-Real-IP       {remote_host}
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+
+    # ── Static frontend (SPA) ────────────────────────────────
+    handle {
+        root * /srv/frontend
+        file_server
+        # SPA fallback — all unknown paths serve index.html
+        try_files {path} /index.html
+    }
+
+    # ── Security headers ────────────────────────────────────
+    header {
+        # HSTS — tell browsers to always use HTTPS (1 year)
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+        # Prevent clickjacking
+        X-Frame-Options "DENY"
+
+        # Prevent MIME sniffing
+        X-Content-Type-Options "nosniff"
+
+        # Referrer policy
+        Referrer-Policy "strict-origin-when-cross-origin"
+
+        # No Flash / PDF cross-domain policies
+        X-Permitted-Cross-Domain-Policies "none"
+
+        # Content-Security-Policy
+        # - default-src 'self': block anything not explicitly allowed
+        # - connect-src: allow WSS to the same host for signaling + chat
+        # - media-src blob: mediastream:: allow WebRTC local/remote streams
+        # - worker-src: allow the service-worker PWA script
+        # - frame-ancestors 'none': replaces X-Frame-Options for modern browsers
+        Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' wss://{host}; media-src 'self' blob: mediastream:; worker-src 'self'; img-src 'self' data:; frame-ancestors 'none';"
+
+        # Remove server banner
+        -Server
+    }
+
+    # ── Logging (30-day retention cap + 10 MB size rotation) ──
+    log {
+        output file /var/log/caddy/access.log {
+            roll_size     10mb
+            roll_keep     5
+            roll_keep_for 720h    # 30 days — prevents unbounded IP log accumulation
+        }
+    }
+}

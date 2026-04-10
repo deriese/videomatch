@@ -1,0 +1,34 @@
+# -------------------------------------------------------
+# LOCAL DEVELOPMENT
+# Caddy routes /auth, /schedule, /chat, /push, /turn, /ws
+# to FastAPI; everything else to the Vite dev server.
+# Rate limiting is handled by FastAPI (slowapi).
+# -------------------------------------------------------
+
+:80 {
+    # API + WebSocket routes → FastAPI
+    @api {
+        path /auth/* /schedule/* /chat/* /push/* /turn/* /admin/* /ws/* /health /config
+    }
+    handle @api {
+        reverse_proxy api_fastapi:8000 {
+            header_up Host {host}
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+        }
+    }
+
+    # Everything else → Vite dev server (HMR included)
+    handle {
+        reverse_proxy frontend_node:5173
+    }
+}
+
+# -------------------------------------------------------
+# PRODUCTION EXAMPLE (uncomment and fill in domain):
+# -------------------------------------------------------
+# api.yourdomain.com {
+#     @api { path /auth/* /schedule/* /chat/* /push/* /turn/* /ws/* /health }
+#     handle @api { reverse_proxy api_fastapi:8000 }
+#     handle { reverse_proxy frontend_node:5173 }
+# }

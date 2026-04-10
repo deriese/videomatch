@@ -1,0 +1,52 @@
+name: app-test
+
+services:
+
+  db_test:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: testuser
+      POSTGRES_PASSWORD: testpassword
+      POSTGRES_DB: testdb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U testuser -d testdb"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    networks:
+      - test_network
+
+  test_runner:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.test
+    environment:
+      DATABASE_URL: postgresql+asyncpg://testuser:testpassword@db_test:5432/testdb
+      DATABASE_URL_SYNC: postgresql+psycopg2://testuser:testpassword@db_test:5432/testdb
+      JWT_SECRET: test_secret_not_used_in_production_at_all
+      JWT_ALGORITHM: HS256
+      JWT_ACCESS_TOKEN_EXPIRE_MINUTES: "15"
+      JWT_REFRESH_TOKEN_EXPIRE_DAYS: "30"
+      # Scheduler disabled: APScheduler is not started in the test container.
+      # Matching logic is fully tested; job scheduling is verified in Phase 3.
+      SCHEDULER_ENABLED: "false"
+      # VAPID not set in tests — push.push_enabled=False, notifications skipped
+      VAPID_PRIVATE_KEY: ""
+      VAPID_PUBLIC_KEY: ""
+      # High limit so the shared loopback IP never triggers rate limiting mid-suite
+      AUTH_RATE_LIMIT: "9999/minute"
+      MIN_ADVANCE_HOURS: "0"
+      # TURN not configured in tests — /turn/credentials returns 503
+      COTURN_SECRET: ""
+      TURN_SERVER_HOST: "localhost"
+      APP_ENV: test
+    depends_on:
+      db_test:
+        condition: service_healthy
+    networks:
+      - test_network
+    command: ["pytest", "-v", "--tb=short"]
+
+networks:
+  test_network:
+    driver: bridge

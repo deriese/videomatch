@@ -1,0 +1,102 @@
+# =============================================================
+# docker-compose.prod.yml — production overrides
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#
+# Changes vs original (review 2026):
+#   - alembic_init: one-shot migration container that must complete
+#     successfully before api_fastapi starts (eliminates race conditions
+#     and makes migration failures clearly visible).
+#   - api_fastapi no longer runs alembic in its CMD (see Dockerfile).
+#   - frontend_node: caddy_proxy now depends on it with condition
+#     service_completed_successfully so a failed build stops the deploy.
+#   - caddy_proxy: depends on alembic_init completing too.
+# =============================================================
+
+services:
+
+  # -----------------------------------------------------------
+  # One-shot migration container — must exit 0 before the app starts.
+  # -----------------------------------------------------------
+  alembic_init:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.migrate
+    restart: "no"
+    env_file: .env
+    depends_on:
+      db_postgres:
+        condition: service_healthy
+    networks:
+      - internal
+
+  # -----------------------------------------------------------
+  # Replace dev Vite server with a one-shot build container.
+  # Caddy serves the resulting /srv/frontend directory.
+  # -----------------------------------------------------------
+  frontend_node:
+    command: sh -c "npm ci && npm run build"
+    restart: "no"
+    volumes:
+      - ./frontend:/app
+      - frontend_dist:/app/dist
+
+  # -----------------------------------------------------------
+  # FastAPI application
+  # -----------------------------------------------------------
+  api_fastapi:
+    depends_on:
+      db_postgres:
+        condition: service_healthy
+      alembic_init:
+        condition: service_completed_successfully
+
+  # -----------------------------------------------------------
+  # Caddy — production: HTTPS, static frontend, API proxy
+  # -----------------------------------------------------------
+  caddy_proxy:
+    volumes:
+      - ./Caddyfile.prod:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+      - frontend_dist:/srv/frontend:ro
+    environment:
+      DOMAIN: ${DOMAIN}
+      ADMIN_BCRYPT: ${ADMIN_BCRYPT}
+    depends_on:
+      api_fastapi:
+        condition: service_started
+      frontend_node:
+        condition: service_completed_successfully   # fail deploy if build fails
+
+  # -----------------------------------------------------------
+  # Coturn TURN server
+  # Ports must be open in your firewall / cloud security group.
+  # -----------------------------------------------------------
+  coturn:
+    build: ./coturn
+    container_name: coturn
+    restart: unless-stopped
+    network_mode: host   # TURN requires the real host IP for relay
+    env_file: .env
+    environment:
+      COTURN_SECRET:       ${COTURN_SECRET}
+      COTURN_REALM:        ${COTURN_REALM}
+      COTURN_EXTERNAL_IP:  ${COTURN_EXTERNAL_IP}
+      COTURN_CLI_PASSWORD: ${COTURN_CLI_PASSWORD}
+      DOMAIN:              ${DOMAIN}
+    volumes:
+      - coturn_logs:/var/log/turnserver
+      - caddy_data:/data:ro   # read-only access to Caddy TLS certs
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 5766 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  frontend_dist:
+  coturn_logs:
+  caddy_data:
+    external: true  # owned by the caddy service; coturn mounts it read-only
