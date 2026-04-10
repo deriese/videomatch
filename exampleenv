@@ -1,0 +1,82 @@
+# =======================================================
+# EXAMPLE ENVIRONMENT FILE
+# Copy to .env and replace all placeholder values.
+# Never commit the real .env to version control.
+# In production, replace with Docker Secrets or a secrets
+# manager. The .env file should be in .gitignore.
+# =======================================================
+
+# --- PostgreSQL ---
+POSTGRES_USER=appuser
+POSTGRES_PASSWORD=CHANGE_ME_strong_password_here
+POSTGRES_DB=appdb
+POSTGRES_HOST=db_postgres
+POSTGRES_PORT=5432
+
+# Constructed from the above — used by SQLAlchemy & Alembic
+DATABASE_URL=postgresql+asyncpg://appuser:CHANGE_ME_strong_password_here@db_postgres:5432/appdb
+
+# Alembic uses a synchronous driver for migrations
+DATABASE_URL_SYNC=postgresql+psycopg2://appuser:CHANGE_ME_strong_password_here@db_postgres:5432/appdb
+
+# --- JWT ---
+# Generate with: openssl rand -hex 64
+JWT_SECRET=CHANGE_ME_generate_with_openssl_rand_hex_64
+JWT_ALGORITHM=HS256
+JWT_ACCESS_TOKEN_EXPIRE_MINUTES=15
+JWT_REFRESH_TOKEN_EXPIRE_DAYS=30
+
+# --- Coturn (filled in Phase 4) ---
+COTURN_SECRET=CHANGE_ME_generate_with_openssl_rand_hex_32
+TURN_SERVER_HOST=turn.yourdomain.com
+
+# --- Web Push / VAPID ---
+# Generate keys: pip install pywebpush && python -m py_vapid --gen
+# This creates private_key.pem and output public_key.txt
+# Convert to base64url for the env vars:
+#   python -c "from py_vapid import Vapid; v=Vapid.from_file('private_key.pem'); print(v.private_key_str())"
+VAPID_PRIVATE_KEY=CHANGE_ME
+VAPID_PUBLIC_KEY=CHANGE_ME
+VAPID_MAILTO=mailto:admin@yourdomain.com
+
+# --- App ---
+# Set to "development" locally, "production" on server
+APP_ENV=development
+MIN_ADVANCE_HOURS=1
+
+# --- Coturn (Phase 6) ---
+# Public IP of your server (check with: curl -s ifconfig.me)
+COTURN_EXTERNAL_IP=1.2.3.4
+# Same realm as your calls domain
+COTURN_REALM=calls.yourdomain.com
+# Random password for the Coturn management CLI (internal only)
+# Generate: openssl rand -hex 16
+COTURN_CLI_PASSWORD=CHANGE_ME_openssl_rand_hex_16
+
+# --- Admin monitoring ---
+# Long random token for /admin/stats — send as X-Admin-Token header
+# Generate: openssl rand -hex 32
+ADMIN_TOKEN=CHANGE_ME_openssl_rand_hex_32
+
+# --- Rate limiting ---
+# Login / refresh rate limit
+AUTH_RATE_LIMIT=10/minute
+# Registration rate limit. Default is 999/minute (dev/test). In production
+# this is automatically tightened to 1/5minutes if left at the dev default.
+# Set explicitly to override:
+# REGISTER_RATE_LIMIT=1/5minutes
+
+
+# Maximum pending availability slots per user (prevents DB scan amplification)
+MAX_PENDING_SLOTS_PER_USER=20
+# Maximum chat message length in characters (also enforced at DB layer)
+MAX_CHAT_MESSAGE_LENGTH=2000
+# Maximum JSON request body size in bytes (default 64 KiB)
+MAX_REQUEST_BODY_BYTES=65536
+
+# --- Production deployment ---
+# Your calls subdomain (used by Caddyfile.prod)
+DOMAIN=calls.yourdomain.com
+# Caddy basicauth hash for the /admin path
+# Generate: docker run --rm caddy:2-alpine caddy hash-password --plaintext 'yourpassword'
+ADMIN_BCRYPT=CHANGE_ME_run_caddy_hash_password
